@@ -157,8 +157,8 @@ The configuration file can be overridden through environment variables:
 
 ```bash
 # Configuration
-export NAP_CONFIG="~/.nap/config.yaml"
-export NAP_HOME="~/.nap"
+export NAP_CONFIG="$HOME/.nap/config.yaml"
+export NAP_HOME="$HOME/.nap"
 export NAP_DEFAULT_LANGUAGE="go"
 export NAP_THEME="nord"
 
