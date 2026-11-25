@@ -25,13 +25,13 @@ platforms:
     build-on: [arm64]
     build-for: [arm64]
   armhf:
-    build-on: [armhf]
+    build-on: [amd64]
     build-for: [armhf]
   ppc64el:
-    build-on: [ppc64el]
+    build-on: [amd64]
     build-for: [ppc64el]
   s390x:
-    build-on: [s390x]
+    build-on: [amd64]
     build-for: [s390x]
 
 apps:
@@ -50,4 +50,14 @@ parts:
       
     override-pull: |
       craftctl default
-      craftctl set version="$(git describe --tags | sed 's/^v//' | cut -d "-" -f1)"  
+      craftctl set version="$(git describe --tags | sed 's/^v//' | cut -d "-" -f1)"
+
+    # armhf, ppc64el and s390x are cross-compiled on amd64. The Go plugin's
+    # "go install" refuses to cross-compile with GOBIN set, so build directly.
+    override-build: |
+      case "$CRAFT_ARCH_BUILD_FOR" in
+        armhf) export GOARCH=arm GOARM=7 ;;
+        ppc64el) export GOARCH=ppc64le ;;
+        *) export GOARCH="$CRAFT_ARCH_BUILD_FOR" ;;
+      esac
+      CGO_ENABLED=0 go build -o "$CRAFT_PART_INSTALL/bin/nap" .

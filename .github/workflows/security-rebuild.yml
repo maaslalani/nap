@@ -1,7 +1,7 @@
 name: 🛡️ Security Rebuild
 
 # Once a week (Thursdays, between the Monday publish runs), checks the snaps
-# published on stable (amd64 and arm64) for fixes a rebuild would pick up:
+# published on stable for fixes a rebuild would pick up:
 #
 # - Ubuntu packages: the Snap Store's own check (review-tools.snap-check-notices)
 # - Go standard library: govulncheck, compared with the Go the build would use.
@@ -71,7 +71,7 @@ jobs:
 
       - name: Download the stable snaps
         run: |
-          for arch in amd64 arm64; do
+          for arch in amd64 arm64 armhf ppc64el s390x; do
             for attempt in 1 2 3; do
               UBUNTU_STORE_ARCH=$arch snap download "$SNAP_NAME" --channel=stable --basename="$arch" && break
               [[ "$attempt" == 3 ]] && { echo "::error::snap download ($arch) failed"; exit 1; }
@@ -86,7 +86,7 @@ jobs:
           # The build uses the go snap, so that's the Go a rebuild would get.
           curl -fsS --retry 5 --retry-all-errors -H 'Snap-Device-Series: 16' \
             https://api.snapcraft.io/v2/snaps/info/go > go-snap.json
-          for arch in amd64 arm64; do
+          for arch in amd64 arm64 armhf ppc64el s390x; do
             review-tools.snap-check-notices "$arch.snap" > "notices-$arch.json"
             # JSON mode exits 0 when it finds vulnerabilities; non-zero is a real error.
             "$(go env GOPATH)/bin/govulncheck" -mode binary -format json "root-$arch/bin/nap" > "vulns-$arch.json"
@@ -117,12 +117,14 @@ jobs:
                 for c in json.load(open("go-snap.json"))["channel-map"]
                 if c["channel"]["track"] == "latest" and c["channel"]["risk"] == "stable"}
           needed, lines = False, []
-          for arch in ("amd64", "arm64"):
+          for arch in ("amd64", "arm64", "armhf", "ppc64el", "s390x"):
               raw = json.load(open(f"notices-{arch}.json"))
               notices = next(iter(next(iter(raw.values())).values()), {}) if raw else {}
               for pkg, usns in sorted(notices.items()):
                   needed = True
                   lines.append(f"- {arch}: `{pkg}` {', '.join(usns)} (rebuild fixes)")
+              # Everything but arm64 is built on amd64.
+              gover = go["arm64" if arch == "arm64" else "amd64"]
               std, mods = set(), set()
               for msg in stream(f"vulns-{arch}.json"):
                   f = msg.get("finding")
@@ -131,10 +133,10 @@ jobs:
                   mod, fixed = f["trace"][0]["module"], f.get("fixed_version")
                   if mod != "stdlib":
                       mods.add((mod, f["osv"]))
-                  elif fixed and ver(fixed) <= ver(go[arch]):
+                  elif fixed and ver(fixed) <= ver(gover):
                       std.add(f["osv"])
               needed |= bool(std)
-              lines.append(f"- {arch}: {len(std)} Go standard library fix(es) available in Go {go[arch]}")
+              lines.append(f"- {arch}: {len(std)} Go standard library fix(es) available in Go {gover}")
               for mod, osv in sorted(mods):
                   lines.append(f"- {arch}: {osv} in `{mod}` (needs an upstream update)")
           rebuild = needed or os.environ["FORCE"] == "true"

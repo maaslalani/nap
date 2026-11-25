@@ -18,6 +18,8 @@ jobs:
 
       - uses: snapcore/action-build@v1
         id: build
+        with:
+          snapcraft-args: pack --platform amd64
 
       - uses: diddlesnaps/snapcraft-review-action@v1
         with:
