@@ -1,0 +1,157 @@
+name: 🛡️ Security Rebuild
+
+# Once a week (Thursdays, between the Monday publish runs), checks the snaps
+# published on stable (amd64 and arm64) for fixes a rebuild would pick up:
+#
+# - Ubuntu packages: the Snap Store's own check (review-tools.snap-check-notices)
+# - Go standard library: govulncheck, compared with the Go the build would use.
+#   The snap is a single Go binary, so this is where fixes normally come from.
+#
+# If either finds something, publish-snap.yml rebuilds and releases to stable.
+# Vulnerabilities in upstream's pinned Go modules are only listed: a rebuild
+# can't fix those.
+#
+# By hand (Run workflow): dry_run only reports; force rebuilds regardless.
+
+on:
+  schedule:
+    - cron: "17 9 * * 4"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only check and report - don't rebuild or publish"
+        type: boolean
+        default: true
+      force:
+        description: "Rebuild even if nothing needs it"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-rebuild
+  cancel-in-progress: false
+
+env:
+  SNAP_NAME: nap-snippets
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      rebuild: ${{ steps.decide.outputs.rebuild }}
+    steps:
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install review-tools
+        run: |
+          for attempt in 1 2 3; do
+            sudo snap install review-tools && break
+            [[ "$attempt" == 3 ]] && { echo "::error::snap install review-tools failed"; exit 1; }
+            sleep 30
+          done
+          # Fetched and verified here: on a checksum mismatch review-tools keeps
+          # the bad file and reuses it for a day. USNDB points it at this copy.
+          export USNDB="$RUNNER_TEMP/usn-database.json"
+          for attempt in 1 2 3 4 5; do
+            if curl -fsSL --retry 3 -o "$USNDB.sha256" https://usn.ubuntu.com/usn-db/database.json.sha256 \
+              && curl -fsSL --retry 3 -o "$USNDB" https://usn.ubuntu.com/usn-db/database.json \
+              && [[ "$(sha256sum "$USNDB" | cut -d' ' -f1)" == "$(cut -d' ' -f1 "$USNDB.sha256")" ]]; then
+              break
+            fi
+            [[ "$attempt" == 5 ]] && { echo "::error::security notices database download failed 5 times"; exit 1; }
+            sleep 60
+          done
+          echo "USNDB=$USNDB" >> "$GITHUB_ENV"
+
+      - name: Download the stable snaps
+        run: |
+          for arch in amd64 arm64; do
+            for attempt in 1 2 3; do
+              UBUNTU_STORE_ARCH=$arch snap download "$SNAP_NAME" --channel=stable --basename="$arch" && break
+              [[ "$attempt" == 3 ]] && { echo "::error::snap download ($arch) failed"; exit 1; }
+              sleep 30
+            done
+            unsquashfs -q -d "root-$arch" "$arch.snap"
+          done
+
+      - name: Check for security fixes
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          # The build uses the go snap, so that's the Go a rebuild would get.
+          curl -fsS --retry 5 --retry-all-errors -H 'Snap-Device-Series: 16' \
+            https://api.snapcraft.io/v2/snaps/info/go > go-snap.json
+          for arch in amd64 arm64; do
+            review-tools.snap-check-notices "$arch.snap" > "notices-$arch.json"
+            # JSON mode exits 0 when it finds vulnerabilities; non-zero is a real error.
+            "$(go env GOPATH)/bin/govulncheck" -mode binary -format json "root-$arch/bin/nap" > "vulns-$arch.json"
+          done
+
+      - name: Decide
+        id: decide
+        env:
+          FORCE: ${{ inputs.force }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+
+          def ver(s):
+              return tuple(int(n) for n in re.findall(r"\d+", s)[:3])
+
+          def stream(path):
+              text, i, dec = open(path).read(), 0, json.JSONDecoder()
+              while i < len(text):
+                  if text[i].isspace():
+                      i += 1
+                      continue
+                  obj, i = dec.raw_decode(text, i)
+                  yield obj
+
+          go = {c["channel"]["architecture"]: c["version"]
+                for c in json.load(open("go-snap.json"))["channel-map"]
+                if c["channel"]["track"] == "latest" and c["channel"]["risk"] == "stable"}
+          needed, lines = False, []
+          for arch in ("amd64", "arm64"):
+              raw = json.load(open(f"notices-{arch}.json"))
+              notices = next(iter(next(iter(raw.values())).values()), {}) if raw else {}
+              for pkg, usns in sorted(notices.items()):
+                  needed = True
+                  lines.append(f"- {arch}: `{pkg}` {', '.join(usns)} (rebuild fixes)")
+              std, mods = set(), set()
+              for msg in stream(f"vulns-{arch}.json"):
+                  f = msg.get("finding")
+                  if not f:
+                      continue
+                  mod, fixed = f["trace"][0]["module"], f.get("fixed_version")
+                  if mod != "stdlib":
+                      mods.add((mod, f["osv"]))
+                  elif fixed and ver(fixed) <= ver(go[arch]):
+                      std.add(f["osv"])
+              needed |= bool(std)
+              lines.append(f"- {arch}: {len(std)} Go standard library fix(es) available in Go {go[arch]}")
+              for mod, osv in sorted(mods):
+                  lines.append(f"- {arch}: {osv} in `{mod}` (needs an upstream update)")
+          rebuild = needed or os.environ["FORCE"] == "true"
+          if rebuild and os.environ["DRY_RUN"] == "true":
+              lines.append("\nDry run: would rebuild.")
+              rebuild = False
+          else:
+              lines.append(f"\nRebuild: {rebuild}")
+          report = "\n".join(lines) + "\n"
+          print(report)
+          open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(report)
+          open(os.environ["GITHUB_OUTPUT"], "a").write(f"rebuild={str(rebuild).lower()}\n")
+          PY
+
+  publish:
+    needs: check
+    if: needs.check.outputs.rebuild == 'true'
+    uses: ./.github/workflows/publish-snap.yml
+    secrets:
+      SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
