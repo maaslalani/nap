@@ -91,7 +91,7 @@ func DefaultStyles(config Config) Styles {
 				Base:               lipgloss.NewStyle().Width(35),
 				TitleBar:           lipgloss.NewStyle().Background(blue).Width(35-2).Margin(0, 1, 1, 1).Padding(0, 1).Foreground(white),
 				SelectedSubtitle:   lipgloss.NewStyle().Foreground(blue),
-				UnselectedSubtitle: lipgloss.NewStyle().Foreground(lipgloss.Color("237")),
+				UnselectedSubtitle: lipgloss.NewStyle().Foreground(lipgloss.Color(config.UnselectedSubtitleColor)),
 				SelectedTitle:      lipgloss.NewStyle().Foreground(brightBlue),
 				UnselectedTitle:    lipgloss.NewStyle().Foreground(gray),
 				CopiedTitleBar:     lipgloss.NewStyle().Background(green).Width(35-2).Margin(0, 1, 1, 1).Padding(0, 1).Foreground(white),

@@ -144,6 +144,7 @@ background: "0"
 foreground: "7"
 primary_color: "#AFBEE1"
 primary_color_subdued: "#64708D"
+unselected_subtitle_color: "237"
 green: "#527251"
 bright_green: "#BCE1AF"
 bright_red: "#E49393"
@@ -152,6 +153,8 @@ black: "#373B41"
 gray: "240"
 white: "#FFFFFF"
 ```
+
+Set `unselected_subtitle_color` to change the subtitle color for unselected entries when the snippet list is focused.
 
 The configuration file can be overridden through environment variables:
 
@@ -164,6 +167,7 @@ export NAP_THEME="nord"
 
 # Colors
 export NAP_PRIMARY_COLOR="#AFBEE1"
+export NAP_UNSELECTED_SUBTITLE_COLOR="237"
 export NAP_RED="#A46060"
 export NAP_GREEN="#527251"
 export NAP_FOREGROUND="7"

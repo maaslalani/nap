@@ -35,6 +35,8 @@ type Config struct {
 	GrayColor           string `env:"NAP_GRAY" yaml:"gray"`
 	BlackColor          string `env:"NAP_BLACK" yaml:"black"`
 	WhiteColor          string `env:"NAP_WHITE" yaml:"white"`
+
+	UnselectedSubtitleColor string `env:"NAP_UNSELECTED_SUBTITLE_COLOR" yaml:"unselected_subtitle_color"`
 }
 
 func newConfig() Config {
@@ -54,6 +56,8 @@ func newConfig() Config {
 		GrayColor:           "241",
 		BlackColor:          "#373b41",
 		WhiteColor:          "#FFFFFF",
+
+		UnselectedSubtitleColor: "237",
 	}
 }
 
