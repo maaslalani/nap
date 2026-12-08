@@ -50,6 +50,21 @@ nap
 
 </details>
 
+### Choose an editor
+
+Press <kbd>e</kbd> to edit the selected snippet using `$EDITOR` (or Nano if
+`EDITOR` is unset). Nap runs the editor directly, so shell syntax such as
+`NAME=value command` is not interpreted. To use a named Neovim configuration
+without changing it for other editors, put `env` first:
+
+```bash
+EDITOR='env NVIM_APPNAME=nvim-lazyvim nvim' nap
+```
+
+Nap passes the snippet path as the last argument. If the editor command needs
+arguments containing spaces, put it in a wrapper script and set `EDITOR` to
+the wrapper's command name instead.
+
 ## Command Line Interface
 
 Create new snippets:
